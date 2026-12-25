@@ -88,7 +88,7 @@ public partial class MainWindow : Window
             {
                 var value = iterator.GetText(Tesseract.PageIteratorLevel.Word)?.Trim();
                 if (!string.IsNullOrWhiteSpace(value))
-                    words.Add(new OcrWord(value, bounds.X, bounds.Y, bounds.Width, bounds.Height));
+                    words.Add(new OcrWord(value, bounds.Left, bounds.Top, bounds.Width, bounds.Height));
             }
         }
         while (iterator.Next(Tesseract.PageIteratorLevel.Word));
