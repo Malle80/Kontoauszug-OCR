@@ -23,12 +23,18 @@
             </Grid>
         </Border>
         <DockPanel Grid.Row="1" Margin="14">
-            <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
+            <WrapPanel DockPanel.Dock="Top" VerticalAlignment="Center">
                 <Button Content="PDF / Bild öffnen" Click="OpenFile_Click"/>
                 <Button Content="OCR starten" Click="RunOcr_Click"/>
-                <Button Content="CSV exportieren" Click="ExportCsv_Click"/>
-            </StackPanel>
-            <TextBlock x:Name="FileInfo" VerticalAlignment="Center" Margin="16,0,0,0"
+                <Button Content="DATEV exportieren" Click="ExportCsv_Click"/>
+                <TextBlock Text="BIC / BLZ:" VerticalAlignment="Center" Margin="14,0,5,0"/>
+                <TextBox x:Name="BankBicBox" Width="115" Height="28" VerticalContentAlignment="Center"
+                         ToolTip="BIC oder Bankleitzahl des Kontoinhabers"/>
+                <TextBlock Text="IBAN / Kontonummer:" VerticalAlignment="Center" Margin="10,0,5,0"/>
+                <TextBox x:Name="BankIbanBox" Width="205" Height="28" VerticalContentAlignment="Center"
+                         ToolTip="IBAN ohne Leerzeichen oder Kontonummer"/>
+            </WrapPanel>
+            <TextBlock x:Name="FileInfo" VerticalAlignment="Center" Margin="8,6,0,0"
                        Foreground="#44546A" Text="Noch keine Datei geladen."/>
         </DockPanel>
         <Grid Grid.Row="2" Margin="14,0,14,14">
