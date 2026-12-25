@@ -6,26 +6,30 @@ Windows-Desktop-Anwendung zur Erkennung von Buchungen aus PDF-Kontoauszügen und
 - Visual Studio 2022 oder neuer
 - Workload **.NET-Desktopentwicklung**
 - .NET 8 SDK
+- Microsoft Visual C++ Redistributable 2015–2022 (x64)
 
-## Start
+## Einrichtung und Start
 1. Repository klonen oder in Visual Studio über **Git > Repository klonen** öffnen.
 2. `KontoauszugOCR.sln` öffnen.
-3. Im Repository-Ordner ein PowerShell-Fenster öffnen und einmalig den Download der deutschen OCR-Sprachdatei starten:
+3. Im Repository-Hauptordner PowerShell öffnen und beide Einrichtungsskripte ausführen:
 
    ```powershell
    .\scripts\Download-TesseractLanguage.ps1
+   .\scripts\Download-TesseractNative.ps1
    ```
 
-   Falls Windows die Skriptausführung für diese Sitzung blockiert, verwende:
+   Falls die Skriptausführung blockiert wird:
 
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\scripts\Download-TesseractLanguage.ps1
+   powershell -ExecutionPolicy Bypass -File .\scripts\Download-TesseractNative.ps1
    ```
 
 4. In Visual Studio NuGet-Pakete wiederherstellen.
-5. Projekt `KontoauszugOCR` als Startprojekt auswählen und mit F5 starten.
+5. **Erstellen > Projektmappe neu erstellen** wählen.
+6. Projekt `KontoauszugOCR` als Startprojekt auswählen und mit F5 starten.
 
-Das Skript lädt `deu.traineddata` von der offiziellen Tesseract-Projektseite herunter und speichert sie automatisch im richtigen Ordner. Bereits vorhandene Dateien werden nicht überschrieben. Mit `-Force` kann der Download erzwungen werden.
+Das Sprachdaten-Skript lädt `deu.traineddata` herunter. Das Native-Skript extrahiert die benötigten x64-DLLs aus dem offiziellen Tesseract-NuGet-Paket 5.2.0 in den Projektordner. Die Projektdatei kopiert Sprachdaten und DLLs beim Build in den Ausgabeordner.
 
 ## Aktueller Stand
 Dies ist ein Projektgrundstock mit WPF-Oberfläche, Dateiauswahl, PDF-Seitenimport (PDFium) und OCR-Vorbereitung. Die Erkennung von Buchungszeilen aus unterschiedlichen Banklayouts sowie ein DATEV-EXTF-Export sind als nächste Ausbaustufen vorgesehen.
