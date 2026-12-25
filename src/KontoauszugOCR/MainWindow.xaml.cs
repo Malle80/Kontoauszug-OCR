@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Text.Json;
 using System.Windows;
 
 namespace KontoauszugOCR;
@@ -17,6 +18,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         BookingsGrid.ItemsSource = _bookings;
+        LoadBankSettings();
     }
 
     private void OpenFile_Click(object sender, RoutedEventArgs e)
@@ -288,28 +290,127 @@ public partial class MainWindow : Window
     private void ExportCsv_Click(object sender, RoutedEventArgs e)
     {
         BookingsGrid.CommitEdit();
-        var dialog = new SaveFileDialog { Filter = "CSV-Datei|*.csv", FileName = "Buchungen.csv" };
+        BookingsGrid.CommitEdit(System.Windows.Controls.DataGridEditingUnit.Row, true);
+
+        var bic = Regex.Replace(BankBicBox.Text ?? "", @"\s+", "").ToUpperInvariant();
+        var iban = Regex.Replace(BankIbanBox.Text ?? "", @"\s+", "").ToUpperInvariant();
+        if (string.IsNullOrWhiteSpace(bic) || string.IsNullOrWhiteSpace(iban))
+        {
+            MessageBox.Show("Bitte zuerst BIC/BLZ und IBAN/Kontonummer eintragen.",
+                "Bankverbindung fehlt", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        if (_bookings.Count == 0)
+        {
+            MessageBox.Show("Es sind keine Buchungen zum Export vorhanden.", "DATEV-Export",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        SaveBankSettings(bic, iban);
+        var dialog = new SaveFileDialog
+        {
+            Filter = "DATEV ASCII-Weiterverarbeitungsdatei (*.csv)|*.csv",
+            FileName = "DATEV_Kontoumsaetze.csv"
+        };
         if (dialog.ShowDialog() != true) return;
+
         try
         {
-            var sb = new StringBuilder();
-            sb.AppendLine("Buchungsdatum;Wertstellung;Buchungstext;Betrag;Währung");
-            foreach (var b in _bookings)
+            var output = new List<string>();
+            foreach (var booking in _bookings.OrderBy(b => ParseDateForSort(b.BookingDate)))
             {
-                static string Escape(string? value) => "\"" + (value ?? "").Replace("\"", "\"\"") + "\"";
-                sb.Append(Escape(b.BookingDate)).Append(';')
-                  .Append(Escape(b.ValueDate)).Append(';')
-                  .Append(Escape(b.Purpose)).Append(';')
-                  .Append(b.Amount.ToString(CultureInfo.InvariantCulture)).Append(';')
-                  .AppendLine(Escape(b.Currency));
+                var fields = Enumerable.Repeat("", 34).ToArray();
+                fields[0] = bic;                                      // Feld 1: BIC/BLZ
+                fields[1] = iban;                                     // Feld 2: IBAN/Kontonummer
+                fields[4] = FormatDate(booking.ValueDate);            // Feld 5: Valuta
+                fields[5] = FormatDate(booking.BookingDate);          // Feld 6: Buchungsdatum
+                fields[6] = booking.Amount.ToString("0.00", CultureInfo.GetCultureInfo("de-DE")); // Feld 7
+
+                var remaining = (booking.Purpose ?? "").Trim();
+                for (var i = 0; i < 4 && remaining.Length > 0; i++)
+                {
+                    var take = Math.Min(27, remaining.Length);
+                    if (take < remaining.Length)
+                    {
+                        var split = remaining.LastIndexOf(' ', take - 1, take);
+                        if (split > 0) take = split;
+                    }
+                    fields[11 + i] = remaining[..take].Trim();        // Felder 12-15
+                    remaining = remaining[take..].TrimStart();
+                }
+                fields[16] = string.IsNullOrWhiteSpace(booking.Currency) ? "EUR" : booking.Currency; // Feld 17
+                output.Add(string.Join(";", fields.Select(EscapeDatevField)));
             }
-            File.WriteAllText(dialog.FileName, sb.ToString(), new UTF8Encoding(true));
-            StatusText.Text = $"CSV exportiert: {dialog.FileName}";
+
+            Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+            File.WriteAllText(dialog.FileName,
+                string.Join("\r\n", output) + "\r\n", Encoding.GetEncoding(1252));
+            StatusText.Text = $"DATEV-Datei exportiert: {dialog.FileName}";
+            MessageBox.Show($"{output.Count} Buchungen wurden exportiert.",
+                "DATEV-Export abgeschlossen", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex)
         {
-            MessageBox.Show(ex.Message, "Exportfehler", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(ex.Message, "DATEV-Exportfehler", MessageBoxButton.OK, MessageBoxImage.Error);
         }
+    }
+
+    private static string EscapeDatevField(string? value) =>
+        "\"" + (value ?? "").Replace("\"", "\"\"") + "\"";
+
+    private static string FormatDate(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return "";
+        if (DateTime.TryParseExact(value,
+            new[] { "dd.MM.yyyy", "d.M.yyyy", "dd.MM.yy", "d.M.yy", "dd.MM", "d.M" },
+            CultureInfo.GetCultureInfo("de-DE"), DateTimeStyles.None, out var date))
+        {
+            if (value.Count(c => c == '.') == 1)
+                date = new DateTime(DateTime.Now.Year, date.Month, date.Day);
+            return date.ToString("dd.MM.yyyy", CultureInfo.GetCultureInfo("de-DE"));
+        }
+        return value;
+    }
+
+    private static DateTime ParseDateForSort(string? value)
+    {
+        if (DateTime.TryParseExact(value,
+            new[] { "dd.MM.yyyy", "d.M.yyyy", "dd.MM.yy", "d.M.yy" },
+            CultureInfo.GetCultureInfo("de-DE"), DateTimeStyles.None, out var date))
+            return date;
+        return DateTime.MaxValue;
+    }
+
+    private static string GetSettingsPath() =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            "KontoauszugOCR", "bank-settings.json");
+
+    private void LoadBankSettings()
+    {
+        try
+        {
+            var path = GetSettingsPath();
+            if (!File.Exists(path)) return;
+            var settings = JsonSerializer.Deserialize<BankSettings>(File.ReadAllText(path));
+            if (settings == null) return;
+            BankBicBox.Text = settings.Bic ?? "";
+            BankIbanBox.Text = settings.Iban ?? "";
+        }
+        catch { /* Fehlerhafte Einstellungsdatei ignorieren. */ }
+    }
+
+    private static void SaveBankSettings(string bic, string iban)
+    {
+        var path = GetSettingsPath();
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, JsonSerializer.Serialize(new BankSettings { Bic = bic, Iban = iban }));
+    }
+
+    private sealed class BankSettings
+    {
+        public string? Bic { get; set; }
+        public string? Iban { get; set; }
     }
 }
 
