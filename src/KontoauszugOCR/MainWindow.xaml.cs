@@ -318,13 +318,13 @@ public partial class MainWindow : Window
         try
         {
             var output = new List<string>();
-            foreach (var booking in _bookings.OrderBy(b => ParseDateForSort(b.BookingDate)))
+            foreach (var booking in _bookings.OrderBy(b => ParseDateForSort(b.BookingDate, b.ValueDate)))
             {
                 var fields = Enumerable.Repeat("", 34).ToArray();
                 fields[0] = bic;                                      // Feld 1: BIC/BLZ
                 fields[1] = iban;                                     // Feld 2: IBAN/Kontonummer
                 fields[4] = FormatDate(booking.ValueDate);            // Feld 5: Valuta
-                fields[5] = FormatDate(booking.BookingDate);          // Feld 6: Buchungsdatum
+                fields[5] = FormatBookingDate(booking.BookingDate, booking.ValueDate); // Feld 6: Buchungsdatum
                 fields[6] = booking.Amount.ToString("0.00", CultureInfo.GetCultureInfo("de-DE")); // Feld 7
 
                 var remaining = (booking.Purpose ?? "").Trim();
@@ -373,9 +373,27 @@ public partial class MainWindow : Window
         return value;
     }
 
-    private static DateTime ParseDateForSort(string? value)
+    private static string FormatBookingDate(string? bookingDate, string? valueDate)
     {
-        if (DateTime.TryParseExact(value,
+        if (!string.IsNullOrWhiteSpace(bookingDate) &&
+            bookingDate.Count(c => c == '.') == 1 &&
+            DateTime.TryParseExact(valueDate,
+                new[] { "dd.MM.yyyy", "d.M.yyyy", "dd.MM.yy", "d.M.yy" },
+                CultureInfo.GetCultureInfo("de-DE"), DateTimeStyles.None, out var value))
+        {
+            if (DateTime.TryParseExact(bookingDate,
+                new[] { "dd.MM", "d.M" }, CultureInfo.GetCultureInfo("de-DE"),
+                DateTimeStyles.None, out var dayMonth))
+                return new DateTime(value.Year, dayMonth.Month, dayMonth.Day)
+                    .ToString("dd.MM.yyyy", CultureInfo.GetCultureInfo("de-DE"));
+        }
+        return FormatDate(bookingDate);
+    }
+
+    private static DateTime ParseDateForSort(string? bookingDate, string? valueDate)
+    {
+        var effectiveDate = FormatBookingDate(bookingDate, valueDate);
+        if (DateTime.TryParseExact(effectiveDate,
             new[] { "dd.MM.yyyy", "d.M.yyyy", "dd.MM.yy", "d.M.yy" },
             CultureInfo.GetCultureInfo("de-DE"), DateTimeStyles.None, out var date))
             return date;
