@@ -57,8 +57,13 @@ public partial class MainWindow : Window
                 using var engine = new Tesseract.TesseractEngine(tessData, "deu+eng", Tesseract.EngineMode.Default);
                 using var pix = Tesseract.Pix.LoadFromFile(_selectedFile);
                 using var page = engine.Process(pix);
-                var text = page.GetText();
-                Dispatcher.Invoke(() => OcrText.Text = text);
+                var spatialLines = ReadSpatialLines(page);
+                var text = string.Join(Environment.NewLine, spatialLines.Select(line => line.Text));
+                Dispatcher.Invoke(() =>
+                {
+                    OcrText.Text = text;
+                    ParseSpatialBookings(spatialLines);
+                });
             });
             PageInfo.Text = "OCR abgeschlossen. Text bitte prüfen.";
             StatusText.Text = "OCR abgeschlossen. Die Buchungserkennung ist noch eine frühe Basis und muss je Banklayout geprüft werden.";
@@ -69,6 +74,127 @@ public partial class MainWindow : Window
             StatusText.Text = "OCR konnte nicht abgeschlossen werden.";
             MessageBox.Show(ex.Message, "OCR-Fehler", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
+    }
+
+    private static List<SpatialLine> ReadSpatialLines(Tesseract.Page page)
+    {
+        var words = new List<OcrWord>();
+        using var iterator = page.GetIterator();
+        iterator.Begin();
+
+        do
+        {
+            if (iterator.TryGetBoundingBox(Tesseract.PageIteratorLevel.Word, out var bounds))
+            {
+                var value = iterator.GetText(Tesseract.PageIteratorLevel.Word)?.Trim();
+                if (!string.IsNullOrWhiteSpace(value))
+                    words.Add(new OcrWord(value, bounds.X, bounds.Y, bounds.Width, bounds.Height));
+            }
+        }
+        while (iterator.Next(Tesseract.PageIteratorLevel.Word));
+
+        // Tesseract kann Spalten nacheinander statt zeilenweise ausgeben.
+        // Deshalb werden Wörter anhand ihrer Bildkoordinaten neu zu visuellen Zeilen gruppiert.
+        var lines = new List<SpatialLine>();
+        foreach (var word in words.OrderBy(w => w.CenterY).ThenBy(w => w.X))
+        {
+            var line = lines.LastOrDefault(l => Math.Abs(l.CenterY - word.CenterY) <= 12);
+            if (line == null)
+            {
+                line = new SpatialLine();
+                lines.Add(line);
+            }
+            line.Words.Add(word);
+            line.CenterY = line.Words.Average(w => w.CenterY);
+        }
+
+        foreach (var line in lines)
+        {
+            line.Words.Sort((a, b) => a.X.CompareTo(b.X));
+            line.Text = string.Join(" ", line.Words.Select(w => w.Text));
+        }
+
+        return lines.OrderBy(l => l.CenterY).ToList();
+    }
+
+    private void ParseSpatialBookings(List<SpatialLine> lines)
+    {
+        _bookings.Clear();
+
+        var datePattern = new Regex(@"^\d{1,2}\.\d{1,2}(?:\.\d{2,4})?$");
+        var amountPattern = new Regex(@"(?<amount>[0-9OIl]{1,3}(?:\.[0-9OIl]{3})*,[0-9OIl]{2})\s*(?<sign>[-+−–—])?");
+
+        foreach (var line in lines)
+        {
+            // Der Betrag befindet sich bei diesen Kontoauszügen in der rechten Betragsspalte.
+            var amountWord = line.Words
+                .Where(w => w.X > line.Words.Max(x => x.X) * 0.65)
+                .Select(w => (Word: w, Match: amountPattern.Match(w.Text)))
+                .LastOrDefault(x => x.Match.Success);
+
+            // Falls Tesseract Betrag und Minuszeichen als getrennte Wörter liefert,
+            // wird die gesamte rechte Zeilenhälfte zusätzlich gemeinsam geprüft.
+            var rightWords = line.Words.Where(w => w.X > line.Words.Max(x => x.X) * 0.65).ToList();
+            var rightText = string.Join(" ", rightWords.Select(w => w.Text));
+            var amountMatch = amountPattern.Match(rightText);
+            if (!amountMatch.Success && amountWord.Match != null)
+                amountMatch = amountWord.Match;
+            if (!amountMatch.Success) continue;
+
+            var normalized = amountMatch.Groups["amount"].Value
+                .Replace('O', '0').Replace('I', '1').Replace('l', '1');
+            if (!decimal.TryParse(normalized, NumberStyles.Number,
+                    CultureInfo.GetCultureInfo("de-DE"), out var amount)) continue;
+            if (amountMatch.Groups["sign"].Value is "-" or "−" or "–" or "—")
+                amount = -amount;
+
+            // Buchungsdatum und Buchungstext stehen links vom Wertstellungsfeld.
+            var leftWords = line.Words.Where(w => w.X < line.Words.Max(x => x.X) * 0.55).ToList();
+            if (leftWords.Count == 0) continue;
+
+            var dateIndex = leftWords.FindIndex(w => datePattern.IsMatch(w.Text));
+            if (dateIndex < 0) continue;
+
+            var bookingDate = leftWords[dateIndex].Text;
+            var purpose = string.Join(" ", leftWords.Skip(dateIndex + 1).Select(w => w.Text)).Trim();
+            if (string.IsNullOrWhiteSpace(purpose)) continue;
+
+            var valueDate = line.Words
+                .Where(w => w.X >= line.Words.Max(x => x.X) * 0.45 &&
+                            w.X < line.Words.Max(x => x.X) * 0.85)
+                .Select(w => w.Text)
+                .FirstOrDefault(t => Regex.IsMatch(t, @"^\d{1,2}\.\d{1,2}\.\d{2,4}$"));
+
+            _bookings.Add(new Booking
+            {
+                BookingDate = bookingDate,
+                ValueDate = valueDate,
+                Purpose = purpose,
+                Amount = amount,
+                Currency = "EUR"
+            });
+        }
+    }
+
+    private sealed class OcrWord
+    {
+        public OcrWord(string text, int x, int y, int width, int height)
+        {
+            Text = text; X = x; Y = y; Width = width; Height = height;
+        }
+        public string Text { get; }
+        public int X { get; }
+        public int Y { get; }
+        public int Width { get; }
+        public int Height { get; }
+        public double CenterY => Y + Height / 2.0;
+    }
+
+    private sealed class SpatialLine
+    {
+        public List<OcrWord> Words { get; } = new();
+        public double CenterY { get; set; }
+        public string Text { get; set; } = "";
     }
 
     private void ParseBookings(string text)
