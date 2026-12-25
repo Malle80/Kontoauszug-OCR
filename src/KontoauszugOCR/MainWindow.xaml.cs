@@ -75,11 +75,11 @@ public partial class MainWindow : Window
     {
         _bookings.Clear();
 
-        // Sparkasse-Auszüge (auch ältere Druck-/Scanlayouts): Eine Buchung kann
-        // über mehrere OCR-Zeilen verteilt sein. Der Betrag steht oft ganz rechts
-        // und negative Beträge tragen das Minus HINTER dem Betrag (z. B. 128,30-).
+        // Kontoauszüge haben oft getrennte OCR-Zeilen für Buchungstext, Wertstellung
+        // und Betrag. Deshalb wird je Buchung der Betrag in ALLEN zugehörigen Zeilen
+        // gesucht und nicht nur am Ende einer zusammengefügten Zeile.
         var bookingStart = new Regex(@"^\s*(?<date>\d{1,2}\.\d{1,2}(?:\.\d{2,4})?)\s+(?<rest>.*)$");
-        var amountAtEnd = new Regex(@"(?<amount>\d{1,3}(?:\.\d{3})*,\d{2})\s*(?<sign>[-+−])?\s*(?:EUR|€)?\s*$");
+        var amountPattern = new Regex(@"(?<!\d)(?<amount>[0-9OIl]{1,3}(?:\.[0-9OIl]{3})*,[0-9OIl]{2})\s*(?<sign>[-+−–—])?");
         var valueDatePattern = new Regex(@"\bWert\s*:\s*(?<date>\d{1,2}\.\d{1,2}\.\d{2,4})", RegexOptions.IgnoreCase);
 
         var records = new List<List<string>>();
@@ -98,42 +98,40 @@ public partial class MainWindow : Window
             }
             else if (current != null)
             {
-                // Fortsetzungszeilen wie "siehe Anlage Nr. 1" gehören zur Buchung davor.
+                // Auch Beträge, die Tesseract als eigene Zeile liefert, bleiben zugeordnet.
                 current.Add(line);
             }
         }
 
         foreach (var record in records)
         {
-            var joined = string.Join(" ", record);
-            Match? amountMatch = null;
-            foreach (var recordLine in record)
-            {
-                var candidate = amountAtEnd.Match(recordLine);
-                if (candidate.Success) amountMatch = candidate;
-            }
-            if (amountMatch == null) continue;
+            var amountMatches = record
+                .SelectMany(line => amountPattern.Matches(line).Cast<Match>())
+                .ToList();
+            if (amountMatches.Count == 0) continue;
 
-            var rawAmount = amountMatch.Groups["amount"].Value;
-            if (!decimal.TryParse(rawAmount, NumberStyles.Number,
+            // In einer Buchung ist der Betrag die letzte passende Zahl mit zwei Nachkommastellen.
+            var amountMatch = amountMatches[^1];
+            var normalizedAmount = amountMatch.Groups["amount"].Value
+                .Replace('O', '0').Replace('I', '1').Replace('l', '1');
+            if (!decimal.TryParse(normalizedAmount, NumberStyles.Number,
                     CultureInfo.GetCultureInfo("de-DE"), out var amount)) continue;
 
             var sign = amountMatch.Groups["sign"].Value;
-            if (sign == "-" || sign == "−") amount = -amount;
+            if (sign is "-" or "−" or "–" or "—") amount = -amount;
 
-            var firstLine = record[0];
-            var dateMatch = bookingStart.Match(firstLine);
-            var bookingDate = dateMatch.Groups["date"].Value;
+            var firstLineMatch = bookingStart.Match(record[0]);
+            var bookingDate = firstLineMatch.Success ? firstLineMatch.Groups["date"].Value : null;
+            var joined = string.Join(" ", record);
             var valueDateMatch = valueDatePattern.Match(joined);
             var valueDate = valueDateMatch.Success ? valueDateMatch.Groups["date"].Value : null;
 
-            // Buchungsdatum, Wertstellung und Betrag aus dem Buchungstext entfernen.
             var purposeLines = new List<string>(record);
             purposeLines[0] = bookingStart.Replace(purposeLines[0], "", 1).Trim();
             for (var i = 0; i < purposeLines.Count; i++)
             {
                 purposeLines[i] = valueDatePattern.Replace(purposeLines[i], "").Trim();
-                purposeLines[i] = amountAtEnd.Replace(purposeLines[i], "").Trim();
+                purposeLines[i] = amountPattern.Replace(purposeLines[i], "").Trim();
             }
             var purpose = Regex.Replace(string.Join(" ", purposeLines), @"\s+", " ")
                 .Trim(' ', '-', '–', '|');
@@ -148,7 +146,6 @@ public partial class MainWindow : Window
             });
         }
     }
-
     private void ExportCsv_Click(object sender, RoutedEventArgs e)
     {
         BookingsGrid.CommitEdit();
