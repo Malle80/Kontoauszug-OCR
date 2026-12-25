@@ -1,0 +1,61 @@
+<Window x:Class="KontoauszugOCR.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Kontoauszug OCR" Height="780" Width="1280"
+        MinHeight="600" MinWidth="950" WindowStartupLocation="CenterScreen">
+    <Grid Background="#F3F5F8">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <Border Grid.Row="0" Background="#17365D" Padding="22">
+            <StackPanel>
+                <TextBlock Text="Kontoauszug OCR" Foreground="White" FontSize="26" FontWeight="SemiBold"/>
+                <TextBlock Text="Kontoauszüge lokal einlesen, erkennen und für die Weiterverarbeitung vorbereiten"
+                           Foreground="#DCE6F1" Margin="0,5,0,0"/>
+            </StackPanel>
+        </Border>
+        <DockPanel Grid.Row="1" Margin="14">
+            <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
+                <Button Content="PDF / Bild öffnen" Click="OpenFile_Click"/>
+                <Button Content="OCR starten" Click="RunOcr_Click"/>
+                <Button Content="CSV exportieren" Click="ExportCsv_Click"/>
+            </StackPanel>
+            <TextBlock x:Name="FileInfo" VerticalAlignment="Center" Margin="16,0,0,0"
+                       Foreground="#44546A" Text="Noch keine Datei geladen."/>
+        </DockPanel>
+        <Grid Grid.Row="2" Margin="14,0,14,14">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="1.15*"/>
+                <ColumnDefinition Width="1.35*"/>
+            </Grid.ColumnDefinitions>
+            <GroupBox Header="Dokument / OCR-Text" Margin="4">
+                <Grid>
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                    <TextBlock x:Name="PageInfo" Margin="8" Text="Keine Seite geladen."/>
+                    <TextBox x:Name="OcrText" Grid.Row="1" Margin="8" AcceptsReturn="True"
+                             VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                             TextWrapping="NoWrap" FontFamily="Consolas" IsReadOnly="False"/>
+                </Grid>
+            </GroupBox>
+            <GroupBox Grid.Column="1" Header="Erkannte Buchungen" Margin="4">
+                <DataGrid x:Name="BookingsGrid" Margin="8" AutoGenerateColumns="False"
+                          CanUserAddRows="True" CanUserDeleteRows="True" IsReadOnly="False">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Buchungsdatum" Binding="{Binding BookingDate, UpdateSourceTrigger=PropertyChanged}" Width="110"/>
+                        <DataGridTextColumn Header="Wertstellung" Binding="{Binding ValueDate, UpdateSourceTrigger=PropertyChanged}" Width="110"/>
+                        <DataGridTextColumn Header="Buchungstext / Empfänger" Binding="{Binding Purpose, UpdateSourceTrigger=PropertyChanged}" Width="*"/>
+                        <DataGridTextColumn Header="Betrag" Binding="{Binding Amount, UpdateSourceTrigger=PropertyChanged}" Width="110"/>
+                        <DataGridTextColumn Header="Währung" Binding="{Binding Currency, UpdateSourceTrigger=PropertyChanged}" Width="75"/>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </GroupBox>
+        </Grid>
+        <Border Grid.Row="3" Background="White" Padding="10">
+            <TextBlock x:Name="StatusText" Foreground="#44546A"
+                       Text="Bereit. Bitte einen Kontoauszug öffnen."/>
+        </Border>
+    </Grid>
+</Window>
