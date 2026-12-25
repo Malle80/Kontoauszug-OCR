@@ -73,16 +73,70 @@ public partial class MainWindow : Window
 
     private void ParseBookings(string text)
     {
-        // Conservative starter parser: extracts lines with a German amount at the end.
-        var amountPattern = new Regex(@"(?<amount>-?\d{1,3}(?:\.\d{3})*,\d{2})\s*(?:EUR|€)?\s*$");
-        foreach (var line in text.Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries))
+        _bookings.Clear();
+
+        // Sparkasse-Auszüge (auch ältere Druck-/Scanlayouts): Eine Buchung kann
+        // über mehrere OCR-Zeilen verteilt sein. Der Betrag steht oft ganz rechts
+        // und negative Beträge tragen das Minus HINTER dem Betrag (z. B. 128,30-).
+        var bookingStart = new Regex(@"^\s*(?<date>\d{1,2}\.\d{1,2}(?:\.\d{2,4})?)\s+(?<rest>.*)$");
+        var amountAtEnd = new Regex(@"(?<amount>\d{1,3}(?:\.\d{3})*,\d{2})\s*(?<sign>[-+−])?\s*(?:EUR|€)?\s*$");
+        var valueDatePattern = new Regex(@"\bWert\s*:\s*(?<date>\d{1,2}\.\d{1,2}\.\d{2,4})", RegexOptions.IgnoreCase);
+
+        var records = new List<List<string>>();
+        List<string>? current = null;
+
+        foreach (var rawLine in text.Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries))
         {
-            var match = amountPattern.Match(line.Trim());
-            if (!match.Success) continue;
-            var raw = match.Groups["amount"].Value;
-            if (!decimal.TryParse(raw, NumberStyles.Number, CultureInfo.GetCultureInfo("de-DE"), out var amount)) continue;
-            var description = line[..match.Index].Trim();
-            _bookings.Add(new Booking { Purpose = description, Amount = amount, Currency = "EUR" });
+            var line = Regex.Replace(rawLine, @"\s+", " ").Trim();
+            if (line.Length == 0) continue;
+
+            var startMatch = bookingStart.Match(line);
+            if (startMatch.Success)
+            {
+                current = new List<string> { line };
+                records.Add(current);
+            }
+            else if (current != null)
+            {
+                // Fortsetzungszeilen wie "siehe Anlage Nr. 1" gehören zur Buchung davor.
+                current.Add(line);
+            }
+        }
+
+        foreach (var record in records)
+        {
+            var joined = string.Join(" ", record);
+            var amountMatch = amountAtEnd.Match(joined);
+            if (!amountMatch.Success) continue;
+
+            var rawAmount = amountMatch.Groups["amount"].Value;
+            if (!decimal.TryParse(rawAmount, NumberStyles.Number,
+                    CultureInfo.GetCultureInfo("de-DE"), out var amount)) continue;
+
+            var sign = amountMatch.Groups["sign"].Value;
+            if (sign == "-" || sign == "−") amount = -amount;
+
+            var firstLine = record[0];
+            var dateMatch = bookingStart.Match(firstLine);
+            var bookingDate = dateMatch.Groups["date"].Value;
+            var valueDateMatch = valueDatePattern.Match(joined);
+            var valueDate = valueDateMatch.Success ? valueDateMatch.Groups["date"].Value : null;
+
+            // Buchungsdatum, Wertstellung und Betrag aus dem Buchungstext entfernen.
+            var purpose = string.Join(" ", record);
+            purpose = bookingStart.Replace(purpose, "", 1).Trim();
+            purpose = valueDatePattern.Replace(purpose, "").Trim();
+            purpose = amountAtEnd.Replace(purpose, "").Trim();
+            purpose = Regex.Replace(purpose, @"\s+", " ").Trim(' ', '-', '–', '|');
+
+            _bookings.Add(new Booking
+            {
+                BookingDate = bookingDate,
+                ValueDate = valueDate,
+                Purpose = purpose,
+                Amount = amount,
+                Currency = "EUR"
+            });
         }
     }
 
