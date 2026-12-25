@@ -11,11 +11,16 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
         <Border Grid.Row="0" Background="#17365D" Padding="22">
-            <StackPanel>
-                <TextBlock Text="Kontoauszug OCR" Foreground="White" FontSize="26" FontWeight="SemiBold"/>
-                <TextBlock Text="Kontoauszüge lokal einlesen, erkennen und für die Weiterverarbeitung vorbereiten"
-                           Foreground="#DCE6F1" Margin="0,5,0,0"/>
-            </StackPanel>
+            <Grid>
+                <StackPanel HorizontalAlignment="Left">
+                    <TextBlock Text="Kontoauszug OCR" Foreground="White" FontSize="26" FontWeight="SemiBold"/>
+                    <TextBlock Text="Kontoauszüge lokal einlesen, erkennen und für die Weiterverarbeitung vorbereiten"
+                               Foreground="#DCE6F1" Margin="0,5,0,0"/>
+                </StackPanel>
+                <TextBlock Text="© Malitsky2026" Foreground="#DCE6F1"
+                           HorizontalAlignment="Right" VerticalAlignment="Top"
+                           FontSize="12" Opacity="0.9"/>
+            </Grid>
         </Border>
         <DockPanel Grid.Row="1" Margin="14">
             <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
