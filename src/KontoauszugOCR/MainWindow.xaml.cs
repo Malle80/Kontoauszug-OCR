@@ -66,8 +66,7 @@ public partial class MainWindow : Window
                 });
             });
             PageInfo.Text = "OCR abgeschlossen. Text bitte prüfen.";
-            StatusText.Text = "OCR abgeschlossen. Die Buchungserkennung ist noch eine frühe Basis und muss je Banklayout geprüft werden.";
-            ParseBookings(OcrText.Text);
+            StatusText.Text = "OCR abgeschlossen. Bitte erkannte Buchungen prüfen.";
         }
         catch (Exception ex)
         {
@@ -148,22 +147,36 @@ public partial class MainWindow : Window
             if (amountMatch.Groups["sign"].Value is "-" or "−" or "–" or "—")
                 amount = -amount;
 
-            // Buchungsdatum und Buchungstext stehen links vom Wertstellungsfeld.
-            var leftWords = line.Words.Where(w => w.X < line.Words.Max(x => x.X) * 0.55).ToList();
-            if (leftWords.Count == 0) continue;
-
-            var dateIndex = leftWords.FindIndex(w => datePattern.IsMatch(w.Text));
+            // Buchungsdatum steht links. Der Buchungstext folgt bis zum Feld "Wert:".
+            // Keine feste X-Grenze verwenden: Sie hat bei diesem Sparkassen-Scan
+            // den Text fälschlich abgeschnitten.
+            var dateIndex = line.Words.FindIndex(w => datePattern.IsMatch(w.Text));
             if (dateIndex < 0) continue;
 
-            var bookingDate = leftWords[dateIndex].Text;
-            var purpose = string.Join(" ", leftWords.Skip(dateIndex + 1).Select(w => w.Text)).Trim();
-            if (string.IsNullOrWhiteSpace(purpose)) continue;
+            var bookingDate = line.Words[dateIndex].Text;
+            var purposeWords = new List<string>();
+            string? valueDate = null;
 
-            var valueDate = line.Words
-                .Where(w => w.X >= line.Words.Max(x => x.X) * 0.45 &&
-                            w.X < line.Words.Max(x => x.X) * 0.85)
-                .Select(w => w.Text)
-                .FirstOrDefault(t => Regex.IsMatch(t, @"^\d{1,2}\.\d{1,2}\.\d{2,4}$"));
+            for (var i = dateIndex + 1; i < line.Words.Count; i++)
+            {
+                var token = line.Words[i].Text.Trim();
+                if (token.Equals("Wert:", StringComparison.OrdinalIgnoreCase) ||
+                    token.Equals("Wert", StringComparison.OrdinalIgnoreCase))
+                {
+                    // Wertstellungsdatum folgt meist direkt auf "Wert:".
+                    if (i + 1 < line.Words.Count &&
+                        Regex.IsMatch(line.Words[i + 1].Text, @"^\d{1,2}\.\d{1,2}\.\d{2,4}$"))
+                        valueDate = line.Words[i + 1].Text;
+                    break;
+                }
+
+                if (datePattern.IsMatch(token)) continue;
+                if (amountPattern.IsMatch(token)) continue;
+                purposeWords.Add(token);
+            }
+
+            var purpose = string.Join(" ", purposeWords).Trim();
+            if (string.IsNullOrWhiteSpace(purpose)) continue;
 
             _bookings.Add(new Booking
             {
