@@ -106,8 +106,13 @@ public partial class MainWindow : Window
         foreach (var record in records)
         {
             var joined = string.Join(" ", record);
-            var amountMatch = amountAtEnd.Match(joined);
-            if (!amountMatch.Success) continue;
+            Match? amountMatch = null;
+            foreach (var recordLine in record)
+            {
+                var candidate = amountAtEnd.Match(recordLine);
+                if (candidate.Success) amountMatch = candidate;
+            }
+            if (amountMatch == null) continue;
 
             var rawAmount = amountMatch.Groups["amount"].Value;
             if (!decimal.TryParse(rawAmount, NumberStyles.Number,
@@ -123,11 +128,15 @@ public partial class MainWindow : Window
             var valueDate = valueDateMatch.Success ? valueDateMatch.Groups["date"].Value : null;
 
             // Buchungsdatum, Wertstellung und Betrag aus dem Buchungstext entfernen.
-            var purpose = string.Join(" ", record);
-            purpose = bookingStart.Replace(purpose, "", 1).Trim();
-            purpose = valueDatePattern.Replace(purpose, "").Trim();
-            purpose = amountAtEnd.Replace(purpose, "").Trim();
-            purpose = Regex.Replace(purpose, @"\s+", " ").Trim(' ', '-', '–', '|');
+            var purposeLines = new List<string>(record);
+            purposeLines[0] = bookingStart.Replace(purposeLines[0], "", 1).Trim();
+            for (var i = 0; i < purposeLines.Count; i++)
+            {
+                purposeLines[i] = valueDatePattern.Replace(purposeLines[i], "").Trim();
+                purposeLines[i] = amountAtEnd.Replace(purposeLines[i], "").Trim();
+            }
+            var purpose = Regex.Replace(string.Join(" ", purposeLines), @"\s+", " ")
+                .Trim(' ', '-', '–', '|');
 
             _bookings.Add(new Booking
             {
